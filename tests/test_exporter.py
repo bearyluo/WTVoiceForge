@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from app import (
+    catalog,
     dynamic_bank,
     event_override,
     exporter,
@@ -148,9 +149,10 @@ class ExporterTest(unittest.TestCase):
         )
         self.line = self.add_line()
 
+        self.load_catalog = exporter._catalog
         self.patches = [
             mock.patch.object(exporter.config, "load_config", lambda: self.cfg),
-            mock.patch.object(exporter, "_catalog", lambda _data: CATALOG),
+            mock.patch.object(exporter, "_catalog", lambda _data, _kit, _job: CATALOG),
             mock.patch.object(
                 exporter,
                 "_copy_tree",
@@ -210,6 +212,33 @@ class ExporterTest(unittest.TestCase):
             missing = exporter.readiness(project)
         self.assertFalse(missing["ready"])
         self.assertIn("FMOD", missing["reason"])
+
+    def test_catalog_refreshes_after_selecting_a_new_kit(self) -> None:
+        with tempfile.TemporaryDirectory() as cache_dir:
+            settings = Path(cache_dir)
+            old_kit = self.root / "old kit"
+            old_kit.mkdir()
+            catalog.save_full_catalog({
+                "schema": catalog.CATALOG_SCHEMA,
+                "kit_path": str(old_kit.resolve()),
+                "events": [],
+                "assets": {},
+            }, settings)
+            current = {
+                "schema": catalog.CATALOG_SCHEMA,
+                "kit_path": str(self.kit.resolve()),
+                "fingerprint": catalog.fingerprint_kit(self.kit),
+                "events": [],
+                "assets": {},
+            }
+            with (
+                mock.patch.object(catalog, "build_full_catalog", return_value=current) as build,
+                mock.patch.object(catalog.store, "set", side_effect=catalog.save_full_catalog),
+            ):
+                job = FakeJob()
+                self.assertEqual(self.load_catalog(settings, self.kit, job), current)
+                self.assertEqual(self.load_catalog(settings, self.kit, job), current)
+                build.assert_called_once_with(self.kit, progress=mock.ANY, cancel_event=job.cancel_event)
 
     def test_build_package_and_replacement(self) -> None:
         job = FakeJob()
@@ -443,6 +472,26 @@ class ExporterTest(unittest.TestCase):
         )
         self.assertEqual(asset.read_bytes(), b"kill")
 
+    def test_build_does_not_export_a_cockpit_bank_missing_current_game_streams(self) -> None:
+        self.cfg.game_path = str(self.root / "game")
+        stock = Path(self.cfg.game_path) / "sound" / "aircraft_gui.assets.bank"
+        stock.parent.mkdir(parents=True)
+        stock.touch()
+        old = [{"name": "enemy_destroyed"}, {"name": "radar_contact"}]
+        current = old + [{"name": "radar_contact"}, {"name": "missile_warning"}]
+        with (
+            mock.patch.object(kit_compat, "restore_aircraft_gui", return_value={"restored": [], "error": ""}),
+            mock.patch.object(localized, "game_streams", side_effect=lambda p: current if p == stock else old) as streams,
+        ):
+            with self.assertRaisesRegex(exporter.ExportError, "少 2 条"):
+                exporter.build(FakeJob(), self.data, self.project["id"])
+            self.assertFalse(list(voice.project_dir(self.data, self.project["id"]).glob("exports/*.wtvoice")))
+
+            streams.side_effect = lambda p: current if p == stock else current + [{"name": "extra"}]
+            result = exporter.build(FakeJob(), self.data, self.project["id"])
+            self.assertEqual(result["cockpit_coverage"]["missing_streams"], 0)
+            self.assertTrue(Path(result["export"]).is_file())
+
     def _shared_catalog(self) -> dict:
         make_wav(self.kit / "Assets" / "gui" / "obj_complete.wav", 0.3)
         audio_meta = self.kit / "Metadata" / "AudioFile"
@@ -525,7 +574,7 @@ class ExporterTest(unittest.TestCase):
             project["id"], "enemy_destr_by_plane", "gui/obj_complete.wav", "击落敌机", 1.0
         )
         original_audio = (self.kit / "Assets" / "gui" / "obj_complete.wav").read_bytes()
-        with mock.patch.object(exporter, "_catalog", lambda _data: shared):
+        with mock.patch.object(exporter, "_catalog", lambda _data, _kit, _job: shared):
             result = exporter.build(FakeJob(), self.data, project["id"])
 
         cloned = event_override.clone_audio_guid(SHARED_GUID)
@@ -578,7 +627,7 @@ class ExporterTest(unittest.TestCase):
         self.assertNotIn(cloned, shared["assets"])
 
         # 连续构建：同一克隆 GUID，克隆 AudioFile 不随次数增长。
-        with mock.patch.object(exporter, "_catalog", lambda _data: shared):
+        with mock.patch.object(exporter, "_catalog", lambda _data, _kit, _job: shared):
             again = exporter.build(FakeJob(), self.data, project["id"])
         self.assertEqual(again["isolation"]["cloned_guid"], cloned)
         self.assertEqual(
@@ -597,7 +646,7 @@ class ExporterTest(unittest.TestCase):
         self._add_line(
             project["id"], "enemy_destr_by_plane", "gui/obj_complete.wav", "击落敌机", 1.0
         )
-        with mock.patch.object(exporter, "_catalog", lambda _data: shared):
+        with mock.patch.object(exporter, "_catalog", lambda _data, _kit, _job: shared):
             with self.assertRaises(exporter.ExportError) as caught:
                 exporter.build(FakeJob(), self.data, project["id"])
         self.assertIn("enemy_destr_by_plane", str(caught.exception))
@@ -611,7 +660,7 @@ class ExporterTest(unittest.TestCase):
         plane_line = self._add_line(
             project["id"], "enemy_destr_by_plane", "gui/obj_complete.wav", "击落敌机", 0.75
         )
-        with mock.patch.object(exporter, "_catalog", lambda _data: shared):
+        with mock.patch.object(exporter, "_catalog", lambda _data, _kit, _job: shared):
             result = exporter.build(FakeJob(), self.data, project["id"])
 
         cloned = event_override.clone_audio_guid(SHARED_GUID)
@@ -642,7 +691,7 @@ class ExporterTest(unittest.TestCase):
         self._add_line(
             project["id"], "enemy_destr_by_plane", "gui/enemy_destroyed.wav", "击落敌机", 1.0
         )
-        with mock.patch.object(exporter, "_catalog", lambda _data: shared):
+        with mock.patch.object(exporter, "_catalog", lambda _data, _kit, _job: shared):
             with self.assertRaises(exporter.ExportError) as caught:
                 exporter.build(FakeJob(), self.data, project["id"])
         self.assertIn("obj_complete", str(caught.exception))

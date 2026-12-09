@@ -230,7 +230,7 @@
         .map((bank) => {
           const info = installedStatus(bank.status);
           if (bank.status === "ok" && bank.stale) {
-            info.text = "游戏原版 bank 更新过，建议重装";
+            info.text = "游戏原版 bank 更新过，建议重新构建";
             info.tone = "warn";
           }
           return `<tr>
@@ -257,7 +257,7 @@
           </div>
           ${
             staleCount
-              ? '<p class="hint small" style="color:var(--warn)">游戏更新过，这些旧 bank 仍会盖住新版同名文件；建议重新生成语音包或卸载后重装。</p>'
+              ? '<p class="hint small" style="color:var(--warn)">游戏更新过。请用当前版本重新构建，或卸载旧包恢复原版音效。</p>'
               : ""
           }
           <div class="table-wrap">
@@ -272,6 +272,14 @@
         </article>`;
     });
 
+    const coverage = data.cockpit_coverage;
+    const cockpitAlert = coverage?.missing_streams > 0
+      ? `<div class="pack-alert">
+           <strong>座舱 Mod 与当前游戏音效不一致</strong>
+           <p>当前 Mod 的 aircraft_gui 有 ${escape(coverage.missing_streams)} 条原版音频流没有同名对应（含同名变体）。更新后部分提示音可能缺失。</p>
+           <p class="hint small">例如 ${escape((coverage.missing_names || []).slice(0, 5).join("、"))}。请用新版官方工程重新构建，或停用旧 Mod 检查原版声音。</p>
+         </div>`
+      : "";
     const risky = data.risky || [];
     const riskyHtml = risky.length
       ? `<div class="pack-alert">
@@ -297,8 +305,8 @@
       ? `<div class="pack-backup-note"><strong>安装前备份已保存：</strong>被覆盖的 bank 和 config.blk 都在本机 <span class="mono">data/packs/backups</span>。卸载或点“还原原版音效”会恢复原文件。</div>`
       : "";
     box.innerHTML = packs.length
-      ? backupHtml + riskyHtml + items.join("") + untrackedHtml
-      : `<div class="pack-empty">还没有安装记录。把语音包拖到上面解析后安装。</div>${riskyHtml}${untrackedHtml}`;
+      ? backupHtml + cockpitAlert + riskyHtml + items.join("") + untrackedHtml
+      : `<div class="pack-empty">还没有安装记录。把语音包拖到上面解析后安装。</div>${cockpitAlert}${riskyHtml}${untrackedHtml}`;
   }
 
   function previewBanks(pack, game) {

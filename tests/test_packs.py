@@ -78,6 +78,24 @@ class PacksTest(unittest.TestCase):
         self.assertEqual(pack["manifest"]["lines"], 3)
         self.assertTrue((self.data / "packs" / "uploads" / pack["token"] / "pack.json").is_file())
 
+    def test_installed_cockpit_coverage_detects_old_manual_mod_variants(self) -> None:
+        stock = self.game / "sound" / "aircraft_gui.assets.bank"
+        mod = stock.parent / "mod" / stock.name
+        mod.parent.mkdir(exist_ok=True)
+        stock.touch()
+        mod.touch()
+        stock_rows = [{"name": "contact"}, {"name": "contact"}, {"name": "warning"}]
+        mod_rows = [{"name": "contact"}, {"name": "warning"}, {"name": "custom"}]
+        with mock.patch.object(
+            packs.localized, "game_streams", side_effect={stock: stock_rows, mod: mod_rows}.__getitem__
+        ):
+            result = packs.list_installed(self.cfg, self.data)
+        self.assertEqual(result["cockpit_coverage"], {
+            "stock_streams": 3, "replacement_streams": 3,
+            "missing_streams": 1, "missing_names": ["contact"],
+        })
+        self.assertIn(mod.name, {item["name"] for item in result["untracked"]})
+
     def test_register_archive_reuses_same_file_and_installs_once(self) -> None:
         path = self.root / "built_20260101.wtvoice"
         path.write_bytes(

@@ -14,6 +14,7 @@ import itertools
 import json
 import re
 import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from collections import Counter
 from functools import lru_cache
@@ -399,7 +400,7 @@ def _effect_index(kit_str: str) -> frozenset[str]:
     """
     kit = Path(kit_str)
     result: set[str] = set()
-    for folder in (VWS_ROOT, "gui", "fx"):
+    for folder in (VWS_ROOT, "gui", "fx", "space/ui"):
         root = kit / "Assets" / folder
         if not root.is_dir():
             continue
@@ -421,6 +422,26 @@ def game_names(game_path: str | Path | None) -> Counter:
         return Counter(item["name"] for item in localized.game_streams(path))
     except localized.LocalizedError:
         return Counter()
+
+
+def stream_coverage(stock_bank: Path | None, replacement_bank: Path) -> dict | None:
+    """对照原版和替换 bank 的流名及变体数。读不到清单时无法判断。"""
+    if stock_bank is None or not replacement_bank.is_file():
+        return None
+    try:
+        stock = Counter(item["name"] for item in localized.game_streams(stock_bank))
+        replacement = Counter(item["name"] for item in localized.game_streams(replacement_bank))
+    except (OSError, localized.LocalizedError, subprocess.TimeoutExpired):
+        return None
+    if not stock or not replacement:
+        return None
+    missing = stock - replacement
+    return {
+        "stock_streams": sum(stock.values()),
+        "replacement_streams": sum(replacement.values()),
+        "missing_streams": sum(missing.values()),
+        "missing_names": sorted(missing),
+    }
 
 
 def primary_asset_index(assets: list[dict]) -> int:
@@ -950,7 +971,7 @@ def summary(kit: str | Path | None, game_path: str | Path | None) -> dict:
             "中文模式会把三套都换成你的中文声线，没有生成或失败的行仍会保留原音。"
             "试听原音可切换三套。炮手语音、空战击杀提示音和助攻提示可选重配，默认不动；"
             "RWR、锁定、导弹提示音、失速/迎角、界面与任务音效不是人声，"
-            "构建时保留原音；工程与游戏版本不一致时以官方工程为准。"
+            "构建时保留这些音效。选择游戏目录后，导出前会对照原版检查音频流是否齐全。"
         ),
     }
 

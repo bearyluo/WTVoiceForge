@@ -45,17 +45,22 @@ def _cli() -> dict | None:
     return tools[0] if tools else None
 
 
-def _catalog(data_dir: str | Path) -> dict | None:
-    data = catalog.store.snapshot()
-    if data:
-        return data
-    data = catalog.load_full_catalog(data_dir)
-    if data:
-        return data
-    fallback = config.load_config().data_dir
-    if fallback and str(fallback) != str(data_dir):
-        return catalog.load_full_catalog(fallback)
-    return None
+def _catalog(data_dir: str | Path, kit: Path, job) -> dict:
+    cached = catalog.load_full_catalog(data_dir)
+    usable, stale, _reason = catalog.validate_cache(cached, kit)
+    if cached and usable and not stale:
+        return cached
+    job.update(stage="catalog", message="读取当前官方 FMOD 工程的事件目录", percent=1)
+    try:
+        data = catalog.build_full_catalog(
+            kit,
+            progress=lambda _stage, _current, _total, message: job.update(message=message),
+            cancel_event=job.cancel_event,
+        )
+        catalog.store.set(data, data_dir)
+    except (OSError, ValueError) as exc:
+        raise ExportError(f"无法更新 FMOD 事件目录：{exc}") from exc
+    return data
 
 
 def readiness(project: dict) -> dict:
@@ -223,9 +228,7 @@ def build(job, data_dir: str | Path, project_id: str) -> dict:
     kit = Path(cfg.kit_path).expanduser().resolve() if cfg.kit_path else None
     if not kit or not (kit / "sounds.fspro").is_file():
         raise ExportError("请先选择官方 FMOD 工程")
-    data = _catalog(data_dir)
-    if not data:
-        raise ExportError("事件目录尚未生成，请先在游戏素材页生成目录")
+    data = _catalog(data_dir, kit, job)
     # 构建会改事件引用/资产登记，用副本隔离，避免污染内存缓存与磁盘目录。
     data = copy.deepcopy(data)
 
@@ -552,6 +555,21 @@ def build(job, data_dir: str | Path, project_id: str) -> dict:
     if not built:
         raise ExportError("FMOD 构建结束，但没有找到 bank 文件")
 
+    cockpit_coverage = None
+    if cockpit.BANK in banks and (stock := cockpit.game_bank(game_path)):
+        jobs.check_cancel(job)
+        job.update(stage="verify", message="对照当前游戏原版，检查座舱音效是否完整", percent=90)
+        cockpit_coverage = cockpit.stream_coverage(stock, built_root / stock.name)
+        jobs.check_cancel(job)
+        if cockpit_coverage is None:
+            raise ExportError("无法读取座舱音效清单，请检查 vgmstream 和游戏原版 bank 后重试")
+        if cockpit_coverage["missing_streams"]:
+            examples = "、".join(cockpit_coverage["missing_names"][:5])
+            raise ExportError(
+                f"构建出的座舱 bank 比当前游戏少 {cockpit_coverage['missing_streams']} 条音频流"
+                f"（例如 {examples}）。请更新并重新选择官方 FMOD 工程后再构建。"
+            )
+
     job.update(stage="package", message="打包 .wtvoice", percent=92)
     stamp = time.strftime("%Y%m%d_%H%M%S")
     package_name = f"{_safe_name(project.get('name', 'voice'))}_{stamp}.wtvoice"
@@ -581,6 +599,7 @@ def build(job, data_dir: str | Path, project_id: str) -> dict:
         "banks": [item.name for item in built],
         "dynamic_banks": dynamic_banks,
         "cockpit": cockpit.BANK in banks,
+        "cockpit_coverage": cockpit_coverage,
         "compat": compat,
         "isolation": isolation,
         "lines": len(mapping_rows),
@@ -613,7 +632,7 @@ def build(job, data_dir: str | Path, project_id: str) -> dict:
         "5. 如果这是乘员语音包：游戏设置 → 声音 → 成员组语言，\n"
         "   按语音包说明选择“游戏选项”或“成员组国籍”。\n"
         "6. 如果包含 aircraft_gui：这是座舱告警音效包，\n"
-        "   安装后无需改成员组语言；未选中的告警、雷达/失速/界面等音效保留原音。\n\n"
+        "   安装后无需改成员组语言。游戏更新后请重新检查座舱 bank。\n\n"
         "还原：删除 sound\\mod 里对应 bank，或把 enable_mod 改回 no。\n"
         "这是客户端自定义音效，不修改游戏内存，不涉及反作弊。\n"
         "只替换包内列出的 bank；未列出的声音保持原样。\n"
@@ -642,5 +661,6 @@ def build(job, data_dir: str | Path, project_id: str) -> dict:
         "lines": len(mapping_rows),
         "skipped_unbound": skipped,
         "compat": compat,
+        "cockpit_coverage": cockpit_coverage,
         "isolation": isolation,
     }

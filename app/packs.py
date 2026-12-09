@@ -18,7 +18,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from app import components, config, game, localized, vgmstream
+from app import cockpit, components, config, game, localized, vgmstream
 
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 MAX_UNCOMPRESSED = 1536 * 1024 * 1024
@@ -1150,6 +1150,12 @@ def list_installed(cfg: config.AppConfig, data_dir: str | Path) -> dict:
                 healthy = False
             banks.append({**record, "status": status, "stale": stale})
         packs.append({**entry, "banks": banks, "healthy": healthy})
+    cockpit_coverage = (
+        cockpit.stream_coverage(
+            cockpit.game_bank(root), mod_dir / f"{cockpit.BANK}.assets.bank"
+        )
+        if root and mod_dir else None
+    )
     untracked = []
     risky = []
     if mod_dir and mod_dir.is_dir():
@@ -1179,6 +1185,7 @@ def list_installed(cfg: config.AppConfig, data_dir: str | Path) -> dict:
         "config": _config_flags(config_info),
         "running": game_running(),
         "packs": packs,
+        "cockpit_coverage": cockpit_coverage,
         "untracked": untracked,
         "risky": risky,
     }
