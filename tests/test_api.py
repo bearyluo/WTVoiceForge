@@ -155,8 +155,8 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(body["ok"])
         self.assertEqual(body["app"], "WT Voice Forge")
-        self.assertEqual(body["version"], "0.9.22")
-        self.assertEqual(body["milestone"], "M7.20")
+        self.assertEqual(body["version"], "0.9.23")
+        self.assertEqual(body["milestone"], "M7.21")
 
     def test_components_preflight_route(self) -> None:
         status, body = self.request(

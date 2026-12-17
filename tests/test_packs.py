@@ -92,9 +92,31 @@ class PacksTest(unittest.TestCase):
             result = packs.list_installed(self.cfg, self.data)
         self.assertEqual(result["cockpit_coverage"], {
             "stock_streams": 3, "replacement_streams": 3,
-            "missing_streams": 1, "missing_names": ["contact"],
+            "missing_streams": 1, "missing_names": ["contact"], "missing_alerts": [],
         })
         self.assertIn(mod.name, {item["name"] for item in result["untracked"]})
+
+    def test_preview_warns_about_radar_before_install(self) -> None:
+        name = "aircraft_gui.assets.bank"
+        stock = self.game / "sound" / name
+        stock.write_bytes(b"stock")
+        token = self.upload("old.zip", wtvoice_bytes("old", {name: b"old"}))["token"]
+        pack = packs.load_pack(self.data, token)
+        def streams(path):
+            return [{"name": "f14_radar_lock" if path == stock else "custom"}]
+        with mock.patch.object(packs.localized, "game_streams", side_effect=streams):
+            result = packs.inspect_game(self.cfg, self.data, pack)
+        self.assertEqual(result["cockpit_coverage"]["missing_alerts"], ["f14_radar_lock"])
+        self.assertFalse((stock.parent / "mod" / name).exists())
+
+    def test_7z_install_uses_normalized_zip(self) -> None:
+        def normalize(archive, folder):
+            target = folder / "normalized.zip"
+            target.write_bytes(wtvoice_bytes("demo", {"demo.bank": b"voice"}))
+            return target, 0
+        with mock.patch.object(packs, "_normalize_archive", side_effect=normalize):
+            self.install("demo.7z", b"compressed")
+        self.assertEqual((self.game / "sound" / "mod" / "demo.bank").read_bytes(), b"voice")
 
     def test_register_archive_reuses_same_file_and_installs_once(self) -> None:
         path = self.root / "built_20260101.wtvoice"

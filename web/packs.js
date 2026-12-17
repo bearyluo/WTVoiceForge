@@ -275,7 +275,7 @@
     const coverage = data.cockpit_coverage;
     const cockpitAlert = coverage?.missing_streams > 0
       ? `<div class="pack-alert">
-           <strong>座舱 Mod 与当前游戏音效不一致</strong>
+           <strong>${coverage.missing_alerts?.length ? "旧座舱包可能导致新型雷达告警静音" : "座舱 Mod 与当前游戏音效不一致"}</strong>
            <p>当前 Mod 的 aircraft_gui 有 ${escape(coverage.missing_streams)} 条原版音频流没有同名对应（含同名变体）。更新后部分提示音可能缺失。</p>
            <p class="hint small">例如 ${escape((coverage.missing_names || []).slice(0, 5).join("、"))}。请用新版官方工程重新构建，或停用旧 Mod 检查原版声音。</p>
          </div>`
@@ -429,7 +429,16 @@
 
     const manifest = pack.manifest || null;
     const lines = Number(manifest?.lines || manifest?.mapping?.length || 0);
-    const warnings = pack.warnings || [];
+    const warnings = [...(pack.warnings || [])];
+    const coverage = game?.cockpit_coverage;
+    if (coverage?.missing_streams) {
+      const risk = coverage.missing_alerts?.length
+        ? "启用新型雷达告警后可能无声。"
+        : "部分提示音可能无声。";
+      warnings.push(`待安装的座舱包缺少 ${coverage.missing_streams} 条同名原版音频。${risk}建议先用新版官方工程重新构建，或向作者索取新版包。`);
+    } else if (game?.valid && !coverage && pack.banks?.some(b => b.name.toLowerCase() === "aircraft_gui.assets.bank")) {
+      warnings.push("未能核对座舱包与当前游戏的告警音频，请确认游戏目录和解码器。");
+    }
     const invalid = !game?.valid;
     const running = Boolean(game?.running);
     const conflictList = (game?.conflicts || []).filter((item) => item.mod_present && !item.mod_same);

@@ -2,16 +2,22 @@
 
 本地运行的 War Thunder（战雷）语音包制作工具。添加录音、训练音色、生成语音，再打包应用到游戏。
 
-**当前版本：0.9.22 · Windows 10/11 x64 · MIT**
+**当前版本：0.9.23 · Windows 10/11 x64 · MIT**
 
 本项目为非官方社区工具，与 Gaijin Entertainment 无隶属或背书关系。War Thunder 及相关商标归各自权利人所有。
+
+## 战雷 2.63 新型雷达告警无声
+
+打开「语音包」检查已安装的座舱包。导入新包时也会对照当前游戏的原版音频。如果出现告警缺失提示，请用更新的官方工程重新构建并安装，或向作者索取新版包。单独升级工具不会改写已安装的语音包。
+
+临时恢复原声时，请完全退出游戏，备份并移出 `sound/mod` 下的 `aircraft_gui.bank` 和 `aircraft_gui.assets.bank`，保留其他语音文件。重启后验证。音频名称比对不能确认所有机型的游戏内触发效果。
 
 ## 下载与安装
 
 前往 [Releases](https://github.com/bearyluo/WTVoiceForge/releases) 下载：
 
-- `WTVoiceForge-Setup-0.9.22.exe`：安装版，运行后按向导安装。
-- `WTVoiceForge-Portable-0.9.22.zip`：绿色版，解压到可写文件夹后运行其中的 exe；请保留随附许可文件。
+- `WTVoiceForge-Setup-0.9.23.exe`：安装版，运行后按向导安装。
+- `WTVoiceForge-Portable-0.9.23.zip`：绿色版，解压到可写文件夹后运行其中的 exe；请保留随附许可文件。
 - `SHA256SUMS.txt`：文件校验值。
 
 使用发布的程序不需要安装 Python。程序使用本地 WebView2 窗口；缺少 WebView2 时会提供安装入口。安装包尚未代码签名，Windows 可能显示未知发布者或 SmartScreen 提示。

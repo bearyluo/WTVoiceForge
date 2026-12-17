@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 
 APP_NAME = "WT Voice Forge"
-APP_VERSION = "0.9.22"
-MILESTONE = "M7.20"
+APP_VERSION = "0.9.23"
+MILESTONE = "M7.21"
 
 FROZEN = bool(getattr(sys, "frozen", False))
 if FROZEN:

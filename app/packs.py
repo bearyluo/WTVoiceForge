@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import uuid
 import zipfile
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -447,7 +448,6 @@ def receive_upload(
         if suffix in ARCHIVE_EXTENSIONS:
             normalized, ignored = _normalize_archive(archive, folder)
             info = _parse_file(normalized, "zip", safe_name)
-            info["archive"] = normalized.name
             info["source_format"] = suffix.lstrip(".")
             if ignored:
                 info["warnings"].insert(
@@ -460,6 +460,7 @@ def receive_upload(
                     0, f"已从 {suffix.lstrip('.').upper()} 解出并转为可校验的 zip"
                 )
             archive.unlink(missing_ok=True)
+            archive = normalized
         else:
             info = _parse_file(archive, suffix.lstrip("."), safe_name)
         info.update(
@@ -645,9 +646,18 @@ def inspect_game(
         for item in installed.get("packs", [])
     }
     conflicts = []
+    coverage = None
     for bank in pack.get("banks", []):
         target = mod_dir / bank["name"]
         base = root / "sound" / bank["name"]
+        if bank["name"].lower() == f"{cockpit.BANK}.assets.bank" and base.is_file():
+            try:
+                streams = _pack_bank_streams(data_dir, pack, bank)["streams"]
+                coverage = cockpit.compare_streams(
+                    cockpit.game_names(root), Counter(item["name"] for item in streams)
+                )
+            except (OSError, KeyError, PackError, zipfile.BadZipFile, subprocess.TimeoutExpired):
+                coverage = None
         same = False
         if target.is_file():
             try:
@@ -674,6 +684,7 @@ def inspect_game(
         "config": _config_flags(config_info),
         "has_sound_section": config_info.get("has_sound_section"),
         "conflicts": conflicts,
+        "cockpit_coverage": coverage,
     }
 
 

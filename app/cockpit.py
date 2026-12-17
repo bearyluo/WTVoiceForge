@@ -433,10 +433,20 @@ def stream_coverage(stock_bank: Path | None, replacement_bank: Path) -> dict | N
         replacement = Counter(item["name"] for item in localized.game_streams(replacement_bank))
     except (OSError, localized.LocalizedError, subprocess.TimeoutExpired):
         return None
+    return compare_streams(stock, replacement)
+
+
+def compare_streams(stock: Counter, replacement: Counter) -> dict | None:
+    """按同名变体逐条比对，额外添加的击杀音不能抵消缺失的告警。"""
     if not stock or not replacement:
         return None
     missing = stock - replacement
+    alerts = [
+        name for name in sorted(missing)
+        if re.search(r"_(?:contact(?:_oneshot)?|radar_lock|mlws|lws|missile_launch|alert)(?:-\d+)?$", name, re.I)
+    ]
     return {
+        "missing_alerts": alerts,
         "stock_streams": sum(stock.values()),
         "replacement_streams": sum(replacement.values()),
         "missing_streams": sum(missing.values()),
